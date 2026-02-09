@@ -3,9 +3,9 @@ import App from './App';
 import userEvent from '@testing-library/user-event'
 
 describe("<App />", () => {
-  test('Render NBA Wordle title', () => {
+  test('Render Euroleague Wordle title', () => {
     render(<App />);
-    const elTitle = screen.getByText(/NBA Wordle/i);
+    const elTitle = screen.getByText(/Euroleague Wordle/i);
     expect(elTitle).toBeInTheDocument();
   });
 
@@ -42,7 +42,7 @@ describe("<App />", () => {
     const elButton = screen.getByTestId("rules-button");
     await userEvent.click(elButton);
     const rules = screen.getByTestId("instructions-text");
-    expect(rules.textContent).toEqual("Guess the NBA player in 8 tries!");
+    expect(rules.textContent).toEqual("Guess the Euroleague player in 8 tries!");
   }); 
 
   test("Click hint button to test popup", async () => {

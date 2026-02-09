@@ -67,6 +67,16 @@
   height: 40px;
 }
 
+.cellPlayerPic {
+  width: 42px;
+  height: 42px;
+  object-fit: cover;
+}
+
+.cellSilhouette {
+  padding: 0;
+}
+
  .container {
   min-height: 100vh;
   position: relative;
@@ -393,6 +403,16 @@
 .fade8-appear.fade8-appear-active {
   opacity: 1;
   transition: opacity 1000ms linear;
+}
+
+.fade9-appear {
+  opacity: 0;
+  z-index: 1;
+}
+
+.fade9-appear.fade9-appear-active {
+  opacity: 1;
+  transition: opacity 1100ms linear;
 }
 
 /* Transition for suggestions */

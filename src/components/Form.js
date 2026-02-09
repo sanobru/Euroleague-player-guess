@@ -42,8 +42,8 @@ export const Form = (props) => {
                         onMouseDown={() => handleMouseDown(suggestion, i)}
                         onMouseOver={() => handleMouseOver(i)}
                     >
-                  <SuggestionContainer key={suggestion.personId} props={props}>
-                    {suggestion.firstName} {suggestion.lastName}
+                  <SuggestionContainer key={suggestion.playerId} props={props}>
+                    {suggestion.name}
                   </SuggestionContainer>
                     </div>
                 )}
