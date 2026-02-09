@@ -10,6 +10,54 @@ import Popup from './components/Popup';
 import {Silhouette} from './components/Silhouette';
 import {Stats} from './components/Stats';
 
+const parseHeightValue = (height) => {
+  if (!height) return null;
+  if (typeof height === "number") return Math.round(height <= 3 ? height * 100 : height);
+  const cleaned = String(height).replace("cm", "").replace(",", ".").trim();
+  if (cleaned.includes("'")) {
+    const match = cleaned.match(/(\d+)\s*'\s*(\d+)?/);
+    if (match) {
+      const feet = parseInt(match[1], 10);
+      const inches = parseInt(match[2] || "0", 10);
+      return Math.round((feet * 12 + inches) * 2.54);
+    }
+  }
+  const numeric = parseFloat(cleaned);
+  if (Number.isNaN(numeric)) return null;
+  return Math.round(numeric <= 3 ? numeric * 100 : numeric);
+}
+
+const getPlayerName = (playerData) => {
+  if (playerData.name) return playerData.name;
+  const first = playerData.firstName || playerData.firstname || playerData.givenName || "";
+  const last = playerData.lastName || playerData.lastname || playerData.surname || playerData.familyName || "";
+  return `${first} ${last}`.trim();
+}
+
+const getPlayerId = (playerData) => {
+  return playerData.playerId || playerData.id || playerData.code || playerData.personId || playerData.uid || playerData.slug || getPlayerName(playerData);
+}
+
+const extractPlayers = (data) => {
+  if (!data) return [];
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data.players)) return data.players;
+  if (Array.isArray(data.data)) return data.data;
+  if (Array.isArray(data.results)) return data.results;
+  if (Array.isArray(data.response)) return data.response;
+  if (data.league && Array.isArray(data.league.standard)) return data.league.standard;
+  return [];
+}
+
+const getAge = (dateOfBirth) => {
+  const today = new Date();
+  const birthDate = new Date(dateOfBirth);
+  const m = today.getMonth() - birthDate.getMonth();
+  let age = today.getFullYear() - birthDate.getFullYear();
+  if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) age--;
+  return age;
+}
+
 export default function App() {
   const useStickyState = (defaultValue, key) => {
     const [value, setValue] = useState(() => {
@@ -32,11 +80,11 @@ export default function App() {
   const [guesses, setGuesses] = useState([]);
   const [instructions, setInstructions] = useState(false);
   const [placeholder, setPlaceholder] = useState("Guess 1 of 8");
-  const [player, setPlayer] = useState({ name: "", personId: "", team: "", teamId: "", teams: [], conf: "", div: "", pos: "", heightFt: "", heightIn: "", age: "", jersey: "" })
+  const [player, setPlayer] = useState({ name: "", playerId: "", team: "", teamId: "", nationality: "", pos: "", heightCm: "", heightDisplay: "", age: "", jersey: "", imageUrl: "" })
   const [players, setPlayers] = useState([]);
   const [popupContent, setPopupContent] = useState([]);
   const [popupDisplay, setPopupDisplay] = useState(false);
-  const [randomPlayer, setRandomPlayer] = useState({ name: "", personId: "", team: "", teamId: "", teams: [], conf: "", div: "", pos: "", heightFt: "", heightIn: "", age: "", jersey: "" })
+  const [randomPlayer, setRandomPlayer] = useState({ name: "", playerId: "", team: "", teamId: "", nationality: "", pos: "", heightCm: "", heightDisplay: "", age: "", jersey: "", imageUrl: "" })
   const [silhouette, setSilhouette] = useState(true);
   const [stats, setStats] = useState(true);
   const [statsGames, setStatsGames] = useStickyState(0, "games");
@@ -46,15 +94,55 @@ export default function App() {
   const [statsWins, setStatsWins] = useStickyState(0, "wins");
   const [submit, setSubmit] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
-  const urlPlayerPic = process.env.REACT_APP_PLAYER_IMG + randomPlayer.personId + ".png"
-  const urlPlayers = process.env.REACT_APP_PLAYERS_URL;
-  const urlTeams = process.env.REACT_APP_TEAMS_URL;
+  const urlPlayers = process.env.REACT_APP_EUROLEAGUE_PLAYERS_URL || process.env.REACT_APP_PLAYERS_URL;
+  const playerImageBaseUrl = process.env.REACT_APP_EUROLEAGUE_PLAYER_IMG || process.env.REACT_APP_PLAYER_IMG || "";
+  const urlPlayerPic = randomPlayer.imageUrl || `${process.env.PUBLIC_URL}/basketball-solid.svg`;
+
+  const normalizePlayer = useCallback((playerData) => {
+    const name = getPlayerName(playerData);
+    const playerId = getPlayerId(playerData);
+    const nationality = playerData.nationality || playerData.country?.name || playerData.country || playerData.nation || playerData.passport || "";
+    const position = playerData.position || playerData.pos || playerData.positionCode || playerData.role || "";
+    const heightCm = parseHeightValue(playerData.height || playerData.heightCm || playerData.heightCM || playerData.height_centimeters || playerData.heightInCm);
+    const number = playerData.number ?? playerData.jerseyNumber ?? playerData.jersey ?? playerData.shirtNumber ?? "";
+    const birthDate = playerData.dateOfBirth || playerData.dateOfBirthUTC || playerData.birthDate || playerData.date_of_birth || playerData.birthday || "";
+    const age = playerData.age ?? (birthDate ? getAge(birthDate) : "");
+    const teamName = playerData.team?.name || playerData.teamName || playerData.team || playerData.club?.name || playerData.currentTeam?.name || "";
+    const teamId = playerData.team?.code || playerData.teamCode || playerData.teamId || playerData.club?.code || playerData.club?.id || "";
+    const imageUrl = playerData.imageUrl
+      || playerData.image
+      || playerData.photoUrl
+      || playerData.headshot
+      || playerData.photo
+      || (playerImageBaseUrl && playerId
+        ? (playerImageBaseUrl.includes("{id}")
+          ? playerImageBaseUrl.replace("{id}", playerId)
+          : `${playerImageBaseUrl}${playerId}`)
+        : "");
+    const isActive = playerData.isActive ?? playerData.active ?? playerData.is_active;
+    return {
+      name,
+      playerId,
+      team: teamName,
+      teamId,
+      nationality,
+      pos: position,
+      heightCm,
+      heightDisplay: heightCm ? `${heightCm} cm` : "",
+      age,
+      jersey: number,
+      imageUrl,
+      isActive
+    };
+  }, [playerImageBaseUrl]);
 
   useEffect(() => {
     const initializePlayerPool = async () => {
+      if (!urlPlayers) return;
       await axios.get(urlPlayers)
       .then(async resPlayers => {
-        const activePlayers = resPlayers.data.league.standard.filter(p => p.isActive === true);
+        const extractedPlayers = extractPlayers(resPlayers.data).map(normalizePlayer);
+        const activePlayers = extractedPlayers.filter(playerData => playerData.name && playerData.isActive !== false);
         setPlayers(activePlayers);
       }).catch(err => {
         console.log(err);
@@ -62,57 +150,32 @@ export default function App() {
     }
 
     initializePlayerPool();
-  }, [urlPlayers]);
-
-  const createPlayerObject = useCallback((name, playerRes, teamRes) => {
-    const team = teamRes.data.league.standard.find(t => t.teamId === playerRes.teamId);
-    const playerObject = {
-      name: name, 
-      personId: playerRes.personId, 
-      team: team.tricode, 
-      teamId: playerRes.teamId, 
-      teams: playerRes.teams, 
-      conf: team.confName, 
-      div: shortenDivision(team.divName), 
-      pos: playerRes.pos, 
-      heightFt: playerRes.heightFeet, 
-      heightIn: playerRes.heightInches, 
-      age: getAge(playerRes.dateOfBirthUTC), 
-      jersey: playerRes.jersey
-    };
-    return playerObject;
-  }, []);
+  }, [urlPlayers, normalizePlayer]);
 
   useEffect(() => {
     const initializeMysteryPlayer = async () => {
-      const playerIds = players.map(p => p.personId);
+      const playerIds = players.map(p => p.playerId);
       const randomPlayerId = playerIds[Math.floor(Math.random() * playerIds.length)];
-      const randomPlayer = players.find(p => p.personId === randomPlayerId);
-      await axios.get(urlTeams)
-      .then(async resTeams => {
-        const name = randomPlayer.firstName + ' ' + randomPlayer.lastName;
-        const randomPlayerObj = createPlayerObject(name, randomPlayer, resTeams);
-        setRandomPlayer(randomPlayerObj);
-        console.log('Need a hint? The player plays for', randomPlayerObj.team);
-      }).catch(err => {
-        console.log(err);
-      })
+      const randomPlayer = players.find(p => p.playerId === randomPlayerId);
+      if (!randomPlayer) return;
+      setRandomPlayer(randomPlayer);
+      console.log('Need a hint? The player plays for', randomPlayer.team);
     }
 
     if (players.length > 0) initializeMysteryPlayer();
-  }, [players, urlTeams, createPlayerObject]);
+  }, [players]);
 
   useEffect(() => {
     if (finalGuess) {
       const coloursObject = {
         name: "red", 
         team: "red", 
-        conf: "red", 
-        div: "red", 
+        nationality: "red", 
         pos: "red", 
         height: "red", 
         age: "red", 
-        jersey: "red"
+        jersey: "red",
+        silhouette: ""
       };
       const randomPlayerStatus = changePlayerStatus(randomPlayer, coloursObject);
       setGuesses((g) => ([ ...g, randomPlayerStatus ]));
@@ -120,7 +183,7 @@ export default function App() {
   }, [finalGuess, randomPlayer]);
 
   const changePlaceholder = (selectedPlayer) => {
-    return (selectedPlayer.personId === randomPlayer.personId) ? 
+    return (selectedPlayer.playerId === randomPlayer.playerId) ? 
            "You solved it in " + counter + "!" :
            counter < 8 ? "Guess " + (counter + 1) + " of 8" : "Game Over";
   }
@@ -128,18 +191,18 @@ export default function App() {
   const changePlayerStatus = (player, coloursObject) => {
     player.nameStatus = coloursObject.name;
     player.teamStatus = coloursObject.team;
-    player.confStatus = coloursObject.conf;
-    player.divStatus = coloursObject.div;
+    player.nationalityStatus = coloursObject.nationality;
     player.posStatus = coloursObject.pos;
     player.heightStatus = coloursObject.height;
     player.ageStatus = coloursObject.age;
     player.jerseyStatus = coloursObject.jersey;
+    player.silhouetteStatus = coloursObject.silhouette;
     return player;
   }
 
   const checkPlayer = (selectedPlayer) => {
     const statusPlayer = selectedPlayer;
-    if (selectedPlayer.personId === randomPlayer.personId) {
+    if (selectedPlayer.playerId === randomPlayer.playerId) {
       setDisabled(true);
       setSilhouette(false);
       setStats(false);
@@ -149,7 +212,7 @@ export default function App() {
       setPopupDisplay(true);
       updateStats(1);
     }
-    if (counter === 8 && selectedPlayer.personId !== randomPlayer.personId) {
+    if (counter === 8 && selectedPlayer.playerId !== randomPlayer.playerId) {
       setDisabled(true);
       setSilhouette(false);
       setStats(false);
@@ -160,75 +223,59 @@ export default function App() {
       setPopupDisplay(true);
       updateStats(0);
     }
-    const selectedAge = parseInt(selectedPlayer.age);
-    const randomAge = parseInt(randomPlayer.age);
-    const selectedInchesTotal = parseInt(selectedPlayer.heightFt) * 12 + parseInt(selectedPlayer.heightIn);
-    const randomInchesTotal = parseInt(randomPlayer.heightFt) * 12 + parseInt(randomPlayer.heightIn);
-    const selectedJersey = parseInt(selectedPlayer.jersey);
-    const randomJersey = parseInt(randomPlayer.jersey);
+    const selectedAge = parseInt(selectedPlayer.age, 10);
+    const randomAge = parseInt(randomPlayer.age, 10);
+    const selectedHeight = selectedPlayer.heightCm;
+    const randomHeight = randomPlayer.heightCm;
+    const selectedJersey = parseInt(selectedPlayer.jersey, 10);
+    const randomJersey = parseInt(randomPlayer.jersey, 10);
     const coloursObject = {
       name: statusPlayer.nameStatus, 
-      team: (selectedPlayer.team === randomPlayer.team) ? "green" : checkTeamHistory(selectedPlayer, randomPlayer), 
-      conf: (selectedPlayer.conf === randomPlayer.conf) ? "green" : "", 
-      div: (selectedPlayer.div === randomPlayer.div) ? "green" : "", 
+      team: (selectedPlayer.team === randomPlayer.team) ? "green" : "", 
+      nationality: (selectedPlayer.nationality === randomPlayer.nationality) ? "green" : "", 
       pos: (selectedPlayer.pos === randomPlayer.pos) ? "green" : checkPositionPartialMatch(selectedPlayer, randomPlayer), 
-      height: checkWithinTwo(selectedInchesTotal, randomInchesTotal), 
+      height: checkWithinTwo(selectedHeight, randomHeight), 
       age: checkWithinTwo(selectedAge, randomAge), 
-      jersey: checkWithinTwo(selectedJersey, randomJersey)
+      jersey: checkWithinTwo(selectedJersey, randomJersey),
+      silhouette: ""
     };
     const selectedPlayerStatus = changePlayerStatus(statusPlayer, coloursObject);
-    selectedPlayerStatus.heightDirection = checkDirection(selectedInchesTotal, randomInchesTotal);
+    selectedPlayerStatus.heightDirection = checkDirection(selectedHeight, randomHeight);
     selectedPlayerStatus.ageDirection = checkDirection(selectedAge, randomAge);
     selectedPlayerStatus.jerseyDirection = checkDirection(selectedJersey, randomJersey);
     return selectedPlayerStatus;
   }
 
   const checkDirection = (selected, random) => {
+    if (!Number.isFinite(selected) || !Number.isFinite(random)) return "";
     if (selected > random) return "↓";
     if (selected < random) return "↑";
+    return "";
   }
 
   const checkPositionPartialMatch = (selectedPlayer, randomPlayer) => {
-    const selectedPos = selectedPlayer.pos.replace(/[^a-zA-Z]+/g, '');
-    const randomPos = randomPlayer.pos.replace(/[^a-zA-Z]+/g, '');
+    const selectedPos = (selectedPlayer.pos || "").replace(/[^a-zA-Z]+/g, '');
+    const randomPos = (randomPlayer.pos || "").replace(/[^a-zA-Z]+/g, '');
     for (let i = 0; i < randomPos.split("").length; i++) {
       if (selectedPos.includes(randomPos[i])) return "yellow";
     }
   }
 
-  const checkTeamHistory = (selectedPlayer, randomPlayer) => {
-    const randomPlayerTeams = randomPlayer.teams.map(t => t.teamId);
-    if (randomPlayerTeams.includes(selectedPlayer.teamId)) return "yellow";
-  }
-
   const checkWithinTwo = (selected, random) => {
+    if (!Number.isFinite(selected) || !Number.isFinite(random)) return "";
     if (selected === random) return "green";
     if (selected >= random - 2 && selected <= random + 2) return "yellow";
   }
 
   const enterPlayer = (name, suggestions, i) => {
-    axios.get(urlTeams)
-    .then(async res => {
-      const selectedPlayer = createPlayerObject(name, suggestions[i], res);
-      setPlayer(selectedPlayer);
-      const checkedPlayer = checkPlayer(selectedPlayer);
-      setGuesses((g) => ([ ...g, checkedPlayer ]));
-      setSuggestions([]);
-      setCounter(counter + 1);
-      setPlayer({ name: "" });
-      setPlaceholder(changePlaceholder(selectedPlayer));
-    }).catch(err => {
-      console.log(err);
-    })
-  }
-
-  const getAge = (dateOfBirth) => {
-    const today = new Date();
-    const birthDate = new Date(dateOfBirth);
-    const m = today.getMonth() - birthDate.getMonth();
-    let age = today.getFullYear() - birthDate.getFullYear();
-    if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) age--;
-    return age;
+    const selectedPlayer = { ...suggestions[i], name };
+    setPlayer(selectedPlayer);
+    const checkedPlayer = checkPlayer(selectedPlayer);
+    setGuesses((g) => ([ ...g, checkedPlayer ]));
+    setSuggestions([]);
+    setCounter(counter + 1);
+    setPlayer({ name: "" });
+    setPlaceholder(changePlaceholder(selectedPlayer));
   }
 
   const handleBlur = (e) => {
@@ -244,13 +291,12 @@ export default function App() {
     const replaceText = text.replace(/([.?*+^$[\]\\(){}|-])/g, '');
     let matches = [];
     if (text.length > 0) {
-      matches = players.filter(player => {
+      matches = players.filter(playerData => {
         const regex = new RegExp(`${replaceText}`, "gi");
-        const playerFullName = player.firstName + ' ' + player.lastName;
-        return playerFullName.match(regex);
+        return playerData.name.match(regex);
       });
     }
-    setSuggestions(matches.slice(0, 5));
+    setSuggestions(matches.slice(0, 7));
     setPlayer({name: text});
   }
 
@@ -260,7 +306,7 @@ export default function App() {
     } else if (e.keyCode === 40 && cursor < suggestions.length - 1) {
       setCursor(cursor + 1);
     } else if (e.keyCode === 13) {
-      const name = suggestions[cursor] ? (suggestions[cursor].firstName + " " + suggestions[cursor].lastName) : "";
+      const name = suggestions[cursor] ? suggestions[cursor].name : "";
       if (name.length) {
         setInstructions(false);
         enterPlayer(name, suggestions, cursor);
@@ -269,7 +315,7 @@ export default function App() {
   }
 
   const handleMouseDown = (suggestion, i) => {
-    enterPlayer(suggestion.firstName + ' ' + suggestion.lastName, suggestions, i);
+    enterPlayer(suggestion.name, suggestions, i);
     setSubmit(true);
   }
 
@@ -282,33 +328,6 @@ export default function App() {
     if (e.target[0].value.length !== 0) setSubmit(true);
   }
 
-  const shortenDivision = (division) => {
-    let short = "";
-    switch(division) {
-      case "Atlantic":
-        short = "Atl";
-        break;
-      case "Central":
-        short = "Cen";
-        break;
-      case "Southeast":
-        short = "SE";
-        break;
-      case "Northwest":
-        short = "NW";
-        break;
-      case "Pacific":
-        short = "Pac";
-        break;
-      case "Southwest":
-        short = "SW";
-        break;
-      default:
-        short = division;
-      }
-      return short;
-    }
-
   const showInstructions = () => {
     setInstructions(true);
     setSilhouette(false);
@@ -316,9 +335,8 @@ export default function App() {
     setGameOver(false);
     setPopupContent(
       ["Green in any column is a match",
-      "Yellow in TEAM column is player's old team",
       "Yellow in POS column is a partial match (e.g. G and G-F)",
-      "Yellow in HT, AGE, # columns is within 2 (inches, years, numbers)"
+      "Yellow in HT, AGE, # columns is within 2 (cm, years, numbers)"
     ]);
     setPopupDisplay(true);
   }
@@ -370,7 +388,7 @@ export default function App() {
         <div className="col-lg-10 appMain">
           <div className="appHeader">
             <i className="fa-solid fa-basketball fa-2x appLogo"></i>
-            <h1 className="appTitleH1">NBA Wordle</h1>
+            <h1 className="appTitleH1">Euroleague Wordle</h1>
           </div>
           <br/>
           <br/>
@@ -420,4 +438,3 @@ export default function App() {
     </div>
   );
 }
-

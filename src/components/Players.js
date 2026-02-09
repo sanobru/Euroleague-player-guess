@@ -17,7 +17,7 @@ export const Players = ({players}) => {
   }, [players]);
 
     const PlayerRow = (player,index) => {
-        let playerPicUrl = "https://cdn.nba.com/logos/nba/" + player.teamId + "/primary/L/logo.svg";
+        const playerPicUrl = player.imageUrl || `${process.env.PUBLIC_URL}/basketball-solid.svg`;
 
         return (
             <tr key = {index}>
@@ -30,27 +30,17 @@ export const Players = ({players}) => {
                 </CellContainer>
                 <CellContainer key={"team_" + player.team} ptimeout={400} pindex={index} pclass="fade2" ptableclass={"cell cellShort " + (player.teamStatus)}>
                   <div>
-                    <div>
-                      <img className="cellTeamLogo" src={playerPicUrl} alt="Team Logo"></img>
-                    </div>
                     <div className="cellValue">
                       {player.team}
                     </div>
                   </div>
                 </CellContainer>
-                <CellContainer key={"conf_" + player.conf} ptimeout={500} pindex={index} pclass="fade3" ptableclass={"cell cellShort " + (player.confStatus)}>
+                <CellContainer key={"nationality_" + player.nationality} ptimeout={500} pindex={index} pclass="fade3" ptableclass={"cell cellShort " + (player.nationalityStatus)}>
                   <div>
                     <div className="cellValue">
-                      {player.conf}
+                      {player.nationality}
                     </div>
                   </div>
-                </CellContainer>
-                <CellContainer key={"div_" + player.div} ptimeout={600} pindex={index} pclass="fade4" ptableclass={"cell cellShort " + (player.divStatus)}>
-                  <div>
-                    <div className="cellValue">
-                      {player.div}
-                    </div>
-                  </div>                    
                 </CellContainer>
                 <CellContainer key={"pos_" + player.pos} ptimeout={700} pindex={index} pclass="fade5" ptableclass={"cell cellShort " + (player.posStatus)}>
                   <div>
@@ -59,10 +49,10 @@ export const Players = ({players}) => {
                     </div>
                   </div>                    
                 </CellContainer>
-                <CellContainer key={"height_" + player.heightFt} ptimeout={800} pindex={index} pclass="fade6" ptableclass={"cell cellShort " + (player.heightStatus)}>
+                <CellContainer key={"height_" + player.heightCm} ptimeout={800} pindex={index} pclass="fade6" ptableclass={"cell cellShort " + (player.heightStatus)}>
                   <div className="cellDirection">
                     <div className="cellValue">
-                      {player.heightFt + "'" + player.heightIn + '"'}
+                      {player.heightDisplay || "—"}
                     </div>
                     <div className="cellArrow">
                       {player.heightDirection}
@@ -89,6 +79,11 @@ export const Players = ({players}) => {
                     </div>
                   </div>
                 </CellContainer>
+                <CellContainer key={"silhouette_" + player.playerId} ptimeout={1100} pindex={index} pclass="fade9" ptableclass={"cell cellShort cellSilhouette " + (player.silhouetteStatus)}>
+                  <div>
+                    <img className="cellPlayerPic silhouette" src={playerPicUrl} alt={`Silhouette of ${player.name}`}></img>
+                  </div>
+                </CellContainer>
             </tr>
           )
       }
@@ -107,12 +102,12 @@ export const Players = ({players}) => {
               <tr className="cellHeaderRow">
                   <th className="cellHeader cellHeaderLong"></th>
                   <th className="cellHeader">TEAM</th>
-                  <th className="cellHeader">CONF</th>
-                  <th className="cellHeader">DIV</th>
+                  <th className="cellHeader">NAT</th>
                   <th className="cellHeader">POS</th>
                   <th className="cellHeader">HT</th>
                   <th className="cellHeader">AGE</th>
                   <th className="cellHeader">#</th>
+                  <th className="cellHeader">SIL</th>
               </tr>
           </thead>
         </CSSTransition>
